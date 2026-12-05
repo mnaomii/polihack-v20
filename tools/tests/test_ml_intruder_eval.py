@@ -20,7 +20,7 @@ T0 = 1_800_000_000.0
 def files(tmp_path_factory):
     """Three 1-minute sessions: someone enters without a badge, someone enters after a badge, empty."""
     d = tmp_path_factory.mktemp("ml9")
-    room = sim.Room.load(ROOT / "config" / "room.yaml")
+    room = sim.Room.load(ROOT / "backend" / "tests" / "fixtures" / "room_square.yaml")   # square layout its margins were tuned on (config/room.yaml is the diamond)
     out = []
     for idx, badge in ((1, False), (5, True), (0, False)):
         s = sim.make_session(room, idx, seed=3, minutes=1.0, t0=T0 + idx * 1000)
@@ -56,7 +56,7 @@ def test_rises_and_session_score():
 def test_eval_runs_on_simulated_sessions(files, tmp_path, capsys):
     d, sessions = files
     out = tmp_path / "eval.json"
-    args = ["--empty", str(d / "s1.empty.jsonl"), "--out", str(out)]
+    args = ["--empty", str(d / "s1.empty.jsonl"), "--out", str(out), "--config", str(ROOT / "backend" / "tests" / "fixtures" / "room_square.yaml")]
     for raw, lab in sessions:
         args += ["--session", raw, lab]
     assert ev.main(args) == 0
@@ -75,7 +75,7 @@ def test_eval_runs_on_simulated_sessions(files, tmp_path, capsys):
 
 def test_fit_keeps_target_on_simulated(files):
     d, sessions = files
-    res = ev.evaluate(str(d / "s1.empty.jsonl"), sessions, keep_timeline=True)
+    res = ev.evaluate(str(d / "s1.empty.jsonl"), sessions, config=ROOT / "backend" / "tests" / "fixtures" / "room_square.yaml", keep_timeline=True)
     from bvl.sensing.ml.intruder import merge_config
 
     out = fi.fit(res["sessions"], merge_config(None), grid=(0.5, 0.9))
@@ -91,13 +91,13 @@ def test_eval_with_anomaly_model(files, tmp_path):
     from tools.ml.build_dataset import feature_rows, load_links, load_raw
 
     d, sessions = files
-    links = load_links(ROOT / "config" / "room.yaml")
+    links = load_links(ROOT / "backend" / "tests" / "fixtures" / "room_square.yaml")
     _, X, names = feature_rows(load_raw(d / "s1.empty.jsonl"), links, stride_s=0.5)
     params = fit_params(X)
     params["calib"] = np.sort(score_params(params, X))
     path = tmp_path / "anomaly.npz"
     AnomalyModel(params, {"feature_names": names, "threshold": 0.99, "method": "pca_maha"}).save(path)
-    res = ev.evaluate(str(d / "s1.empty.jsonl"), sessions[2:], anomaly_model=str(path), keep_timeline=True)
+    res = ev.evaluate(str(d / "s1.empty.jsonl"), sessions[2:], config=ROOT / "backend" / "tests" / "fixtures" / "room_square.yaml", anomaly_model=str(path), keep_timeline=True)
     tl = res["sessions"][0]["timeline"]
     assert res["anomaly_model"] == str(path)
     assert all(0.0 <= r["evidence"]["anomaly"] <= 1.0 for r in tl)
